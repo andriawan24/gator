@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"database/sql"
-	"log"
+	"fmt"
 	"os"
 
 	"github.com/andriawan24/gator/commands"
@@ -15,13 +15,17 @@ import (
 func main() {
 	cfg, err := config.Read()
 	if err != nil {
-		log.Fatal("Failed to read config")
+		fmt.Fprintf(os.Stderr, "Error reading config: %v\n", err)
+		fmt.Fprintf(os.Stderr, "Hint: Create ~/.gatorconfig.json with db_url field\n")
+		os.Exit(1)
 	}
 
 	db, err := sql.Open("postgres", cfg.DBUrl)
 	if err != nil {
-		log.Fatal("Failed to read config")
+		fmt.Fprintf(os.Stderr, "Error opening database: %v\n", err)
+		os.Exit(1)
 	}
+	defer db.Close()
 
 	queries := database.New(db)
 
@@ -29,6 +33,7 @@ func main() {
 
 	cmds := commands.NewCommands()
 	{
+		cmds.Register("help", commands.HandlerHelp)
 		cmds.Register("login", commands.HandlerLogin)
 		cmds.Register("register", commands.HandlerRegister)
 		cmds.Register("reset", commands.HandlerReset)
@@ -42,16 +47,23 @@ func main() {
 		cmds.Register("browse", commands.MiddlewareLoggedIn(commands.HandleBrowse))
 	}
 
-	cmd := os.Args
-	if len(cmd) < 2 {
-		log.Fatal("command is required")
+	// Handle --help and -h flags
+	if len(os.Args) > 1 && (os.Args[1] == "--help" || os.Args[1] == "-h") {
+		os.Args[1] = "help"
 	}
 
-	name := cmd[1]
-	args := cmd[2:]
+	if len(os.Args) < 2 {
+		fmt.Fprintf(os.Stderr, "Error: command is required\n")
+		fmt.Fprintf(os.Stderr, "Run 'gator help' for usage information\n")
+		os.Exit(1)
+	}
+
+	name := os.Args[1]
+	args := os.Args[2:]
 
 	err = cmds.Run(&st, commands.NewCommand(name, args))
 	if err != nil {
-		log.Fatal(err.Error())
+		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
+		os.Exit(1)
 	}
 }
