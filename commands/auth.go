@@ -1,7 +1,6 @@
 package commands
 
 import (
-	"errors"
 	"fmt"
 	"time"
 
@@ -48,43 +47,74 @@ func HandlerReset(s *state, cmd command) error {
 
 func HandlerLogin(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
-		return errors.New("Username couldn't be empty")
+		return fmt.Errorf("usage: gator login <username>")
 	}
 
 	name := cmd.args[0]
 
 	user, err := s.queries.CheckUser(s.ctx, name)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to find user %q: %w", name, err)
 	}
 
-	s.cfg.SetUser(user.Name)
+	if err := s.cfg.SetUser(user.Name); err != nil {
+		return fmt.Errorf("failed to save config: %w", err)
+	}
 
-	fmt.Println("User has been set")
+	fmt.Printf("Logged in as %s\n", user.Name)
 
 	return nil
 }
 
 func HandlerRegister(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
-		return errors.New("Username couldn't be empty")
+		return fmt.Errorf("usage: gator register <username>")
 	}
 
+	username := cmd.args[0]
 	param := database.CreateUserParams{
 		ID:        uuid.New(),
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
-		Name:      cmd.args[0],
+		Name:      username,
 	}
 
 	user, err := s.queries.CreateUser(s.ctx, param)
 	if err != nil {
-		return errors.New(err.Error())
+		return fmt.Errorf("failed to create user %q: %w", username, err)
 	}
 
-	s.cfg.SetUser(user.Name)
+	if err := s.cfg.SetUser(user.Name); err != nil {
+		return fmt.Errorf("failed to save config: %w", err)
+	}
 
-	fmt.Println("User created successfully")
+	fmt.Printf("User %q created successfully\n", user.Name)
 
+	return nil
+}
+
+// HandlerHelp displays usage information for all commands
+func HandlerHelp(s *state, cmd command) error {
+	fmt.Println("Gator - RSS Feed Aggregator")
+	fmt.Println()
+	fmt.Println("Usage: gator <command> [arguments]")
+	fmt.Println()
+	fmt.Println("Commands:")
+	fmt.Println("  register <username>     Create a new user")
+	fmt.Println("  login <username>        Login as existing user")
+	fmt.Println("  users                   List all users")
+	fmt.Println("  reset                   Delete all users (destructive!)")
+	fmt.Println()
+	fmt.Println("  addfeed <name> <url>    Add a new RSS feed")
+	fmt.Println("  feeds                   List all feeds")
+	fmt.Println("  follow <url>            Follow a feed")
+	fmt.Println("  unfollow <url>          Unfollow a feed")
+	fmt.Println("  following               List feeds you follow")
+	fmt.Println()
+	fmt.Println("  agg <interval>          Aggregate feeds (e.g., agg 1m)")
+	fmt.Println("  browse [limit]          Browse recent posts (default: 2)")
+	fmt.Println()
+	fmt.Println("Configuration:")
+	fmt.Println("  Config file: ~/.gatorconfig.json")
 	return nil
 }

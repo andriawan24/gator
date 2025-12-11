@@ -1,9 +1,13 @@
 package commands
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/andriawan24/gator/internal/database"
@@ -12,19 +16,47 @@ import (
 
 func HandlerAgg(s *state, cmd command) error {
 	if len(cmd.args) == 0 {
-		return fmt.Errorf("Argument not completed, required: %s [%s]", cmd.name, "timeBetweenReq")
+		return fmt.Errorf("usage: gator agg <interval> (e.g., 1m, 30s)")
 	}
 
-	timeBetweenReq := cmd.args[0]
-
-	timeParsed, err := time.ParseDuration(timeBetweenReq)
+	timeParsed, err := time.ParseDuration(cmd.args[0])
 	if err != nil {
-		return err
+		return fmt.Errorf("invalid interval %q: %w", cmd.args[0], err)
 	}
+
+	fmt.Printf("Collecting feeds every %s. Press Ctrl+C to stop.\n", timeParsed)
+
+	// Set up signal handling for graceful shutdown
+	ctx, cancel := context.WithCancel(s.ctx)
+	defer cancel()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+
+	go func() {
+		<-sigCh
+		fmt.Println("\nShutting down gracefully...")
+		cancel()
+	}()
 
 	ticker := time.NewTicker(timeParsed)
-	for ; ; <-ticker.C {
-		scrapeFeeds(s)
+	defer ticker.Stop()
+
+	// Run immediately, then on ticker
+	if err := scrapeFeeds(s); err != nil {
+		fmt.Printf("Error scraping feeds: %v\n", err)
+	}
+
+	for {
+		select {
+		case <-ticker.C:
+			if err := scrapeFeeds(s); err != nil {
+				fmt.Printf("Error scraping feeds: %v\n", err)
+			}
+		case <-ctx.Done():
+			fmt.Println("Aggregator stopped.")
+			return nil
+		}
 	}
 }
 
